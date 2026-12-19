@@ -104,10 +104,30 @@ Perintah ini sama di Linux, macOS, dan Windows (PowerShell/CMD). Jangan pakai he
 - **Tawaran proaktif**: kalau user tampak menutup sesi kerja dan belum recap hari ini, tanyakan sekali:
   "Mau sekalian recap jurnal hari ini?" Jangan memaksa.
 
+## Agent dengan sandbox (Codex, dll.)
+
+Perintah `PKL` butuh **akses internet** (ke situs PKL) dan membaca password dari keyring OS. Banyak agent, misalnya
+Codex dengan mode default `workspace-write`, menjalankan perintah di sandbox **tanpa internet**.
+
+- Kalau muncul error koneksi seperti `EPERM`, `EAI_AGAIN`, atau "diblokir SANDBOX agent", itu karena sandbox, **bukan
+  jaringan user**. Jangan menyuruh user ganti WiFi.
+- Jalankan ulang perintah `PKL` yang sama **dengan izin jaringan / di luar sandbox**, memakai mekanisme persetujuan
+  agent-mu (misalnya meminta eskalasi izin untuk perintah itu). Jelaskan singkat ke user bahwa perintah ini perlu
+  internet untuk mengakses situs PKL.
+- Kalau agent tidak bisa meminta eskalasi, beri tahu user cara mengizinkannya. Untuk Codex, tambahkan ke
+  `~/.codex/config.toml`:
+  ```toml
+  [sandbox_workspace_write]
+  network_access = true
+  ```
+  lalu mulai ulang sesi Codex.
+- Folder config yang hanya-baca di dalam sandbox tidak masalah. Skrip tetap jalan, hanya cache sesinya tidak disimpan.
+
 ## Kalau error
 
 - `Belum setup` / `Belum login` → user menjalankan `npx github:xue-yuki/pkl-recap` di terminal sendiri.
 - `Login gagal` → password berubah; user menjalankan `npx github:xue-yuki/pkl-recap login`.
-- `Diblokir Cloudflare` → jaringan ini ditolak situs PKL; coba dari WiFi rumah atau hotspot HP.
+- `Diblokir Cloudflare` (harus persis pesan ini) → jaringan ini ditolak situs PKL; coba dari WiFi rumah atau hotspot HP.
+- `EPERM` / `EAI_AGAIN` / "diblokir SANDBOX agent" → lihat bagian **Agent dengan sandbox** di atas.
 - `Ditolak situs: …` → tampilkan pesannya, perbaiki draf, lalu tampilkan lagi ke user.
 - Struktur situs berubah → laporkan pesan error-nya; jangan menebak-nebak endpoint lain.

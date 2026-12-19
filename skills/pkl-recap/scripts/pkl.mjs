@@ -8,7 +8,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.1.2";
+const VERSION = "0.1.3";
 const BASE = (process.env.PKL_BASE_URL || "https://pkl.smktelkom-pwt.sch.id").replace(/\/$/, "");
 const EMAIL_DOMAIN = "student.smktelkom-pwt.sch.id";
 const SERVICE = "pkl-recap";
@@ -286,7 +286,10 @@ class Pkl {
     this.jar = new Map(Object.entries(s.cookies || {}));
     this.version = s.version || null;
   }
-  saveSession() { writeJson("session.json", { cookies: Object.fromEntries(this.jar), version: this.version }); }
+  saveSession() {
+    // Cache sesi hanya pelengkap: di sandbox agent (mis. Codex) folder config bisa read-only — abaikan.
+    try { writeJson("session.json", { cookies: Object.fromEntries(this.jar), version: this.version }); } catch {}
+  }
   cookieHeader() { return [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "); }
   takeCookies(res) {
     const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
@@ -313,7 +316,17 @@ class Pkl {
       try {
         res = await fetch(url, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
       } catch (e) {
-        throw new PklError(`Tidak bisa terhubung ke ${url.host}: ${e.cause?.code || e.message}`);
+        const code = e.cause?.code || e.code || "";
+        const sandboxed = process.env.CODEX_SANDBOX_NETWORK_DISABLED === "1" || process.env.CODEX_SANDBOX;
+        if (sandboxed || ["EPERM", "EACCES"].includes(code) || (code === "EAI_AGAIN" && !process.env.PKL_NO_SANDBOX_HINT)) {
+          throw new PklError(`Tidak bisa terhubung ke ${url.host} (${code}). Kemungkinan besar akses internet diblokir SANDBOX agent, ` +
+            "bukan jaringanmu. Agent: jalankan ulang perintah ini dengan izin jaringan / di luar sandbox (minta persetujuan user). " +
+            "Codex: tambahkan `[sandbox_workspace_write]` + `network_access = true` di ~/.codex/config.toml.");
+        }
+        if (["ENOTFOUND", "ECONNREFUSED", "ETIMEDOUT", "ECONNRESET", "UND_ERR_CONNECT_TIMEOUT"].includes(code)) {
+          throw new PklError(`Tidak bisa terhubung ke ${url.host} (${code}). Cek koneksi internet, atau situs PKL sedang down.`);
+        }
+        throw new PklError(`Tidak bisa terhubung ke ${url.host}: ${code || e.message}`);
       }
       this.takeCookies(res);
       if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.get("location")) {

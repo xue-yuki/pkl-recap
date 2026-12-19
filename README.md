@@ -88,6 +88,7 @@ npx github:xue-yuki/pkl-recap --help
 | `Belum setup` | Jalankan `npx github:xue-yuki/pkl-recap` di terminal |
 | `Login gagal` | Password berubah? Jalankan `npx github:xue-yuki/pkl-recap login` |
 | `Diblokir Cloudflare` | Jaringanmu ditolak situs PKL. Coba WiFi lain atau hotspot HP |
+| `EPERM` / `EAI_AGAIN` / "diblokir SANDBOX agent" (Codex) | Sandbox agent memblokir internet, bukan jaringanmu. Setujui saat agent minta izin jaringan, atau tambahkan `[sandbox_workspace_write]` `network_access = true` di `~/.codex/config.toml` |
 | Git Bash tidak bisa mengetik password | Pakai PowerShell/CMD, atau `winpty npx github:xue-yuki/pkl-recap` |
 
 ## Pengembangan

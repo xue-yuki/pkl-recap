@@ -143,6 +143,15 @@ await test("sesi server hilang → login ulang otomatis", async () => {
   assert.equal(r.code, 0, r.out);
   assert.equal(mock.state.logins, before + 1);
 });
+await test("folder config read-only (sandbox agent) → tidak crash", async () => {
+  if (process.platform === "win32" || process.getuid?.() === 0) return;
+  fs.chmodSync(home, 0o500);
+  try {
+    mock.state.sessions.clear(); // paksa login ulang, sesi baru tidak bisa disimpan
+    const r = await cli(["check"]);
+    assert.equal(r.code, 0, r.out); assert.match(r.out, /Login OK/);
+  } finally { fs.chmodSync(home, 0o700); }
+});
 await test("versi Inertia berubah (409) → tetap jalan", async () => {
   mock.state.version = "v2";
   const r = await cli(["check"]);
