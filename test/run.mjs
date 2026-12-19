@@ -127,6 +127,12 @@ await test("submit menolak data rahasia & tanggal masa depan", async () => {
   assert.equal(r.code, 1); assert.match(r.out, /masa depan/);
   assert.equal(mock.state.jurnals.length, 1);
 });
+await test("check menyebut hari lain yang bolong (untuk ditawarkan agent)", async () => {
+  const r = await cli(["check"]);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /BELUM ada jurnalnya \(2\)/);
+  assert.match(r.out, /tawarkan/);
+});
 await test("bolong: hadir tanpa jurnal (izin diabaikan)", async () => {
   const r = await cli(["bolong", "--json"]);
   assert.equal(r.code, 0, r.out);

@@ -8,7 +8,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.2.2";
+const VERSION = "0.2.3";
 const BASE = (process.env.PKL_BASE_URL || "https://pkl.smktelkom-pwt.sch.id").replace(/\/$/, "");
 const EMAIL_DOMAIN = "student.smktelkom-pwt.sch.id";
 const SERVICE = "pkl-recap";
@@ -990,6 +990,14 @@ function client() {
   return new Pkl(cfg);
 }
 
+// Tanggal hadir yang belum ada jurnalnya.
+async function missingDays(pkl, dari, sampai) {
+  const [pres, jur] = await Promise.all([pkl.presensiRange(dari, sampai), pkl.jurnalRange(dari, sampai)]);
+  const ada = new Set(jur.map((j) => String(j.tanggal).slice(0, 10)));
+  return [...new Set(pres.filter((p) => p.status === "hadir").map((p) => String(p.tanggal).slice(0, 10)))]
+    .filter((d) => !ada.has(d)).sort();
+}
+
 C.check = async (args) => {
   const pkl = client();
   const props = await pkl.createProps();
@@ -998,6 +1006,12 @@ C.check = async (args) => {
   out(`✅ Login OK: ${props.auth?.user?.name || pkl.cfg.email}`);
   out(`   Default unit kerja: ${pkl.cfg.unit_kerja || "-"} · instruktur: ${pkl.cfg.instruktur || "-"}`);
   out(`   Jurnal ${hariTanggal(tanggal)}: ${j ? `sudah ada → ${BASE}/jurnal/${j.id}` : "belum ada"}`);
+  try {
+    const lain = (await missingDays(pkl, addDays(ymd(), -60), ymd())).filter((d) => d !== tanggal);
+    if (lain.length) out(`   Hari hadir lain yang BELUM ada jurnalnya (${lain.length}): ${lain.map(hariTanggal).join("; ")}` +
+      " → setelah urusan sekarang selesai, tawarkan ke user untuk mengisinya sekalian.");
+    else out("   Tidak ada hari hadir lain yang bolong.");
+  } catch {}
   const v = await latestVersion();
   if (v && newer(v, VERSION)) out(`   Info: pkl-recap ${v} tersedia (terpasang ${VERSION}). Sarankan user menjalankan: npx pkl-recap@latest update`);
 };
@@ -1036,10 +1050,7 @@ C.bolong = async (args) => {
   const pkl = client();
   const sampai = resolveTanggal(args.sampai);
   const dari = args.dari ? resolveTanggal(args.dari) : addDays(sampai, -60);
-  const [pres, jur] = await Promise.all([pkl.presensiRange(dari, sampai), pkl.jurnalRange(dari, sampai)]);
-  const ada = new Set(jur.map((j) => String(j.tanggal).slice(0, 10)));
-  const miss = [...new Set(pres.filter((p) => p.status === "hadir").map((p) => String(p.tanggal).slice(0, 10)))]
-    .filter((d) => !ada.has(d)).sort();
+  const miss = await missingDays(pkl, dari, sampai);
   if (!miss.length) return out(`✅ Tidak ada yang bolong (${dari} s/d ${sampai}). Semua hari hadir sudah ada jurnalnya.`);
   out(`⚠️  ${miss.length} hari hadir belum ada jurnalnya (${dari} s/d ${sampai}):`);
   for (const d of miss) out(`  - ${hariTanggal(d)}`);

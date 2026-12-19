@@ -84,6 +84,10 @@ Perintah ini sama di Linux, macOS, dan Windows (PowerShell/CMD). Jangan pakai he
    {"tanggal": "2026-12-16", "unit_kerja": "Pengembangan Web", "pekerjaan": "…", "catatan": "…"}
    ```
    Lalu jalankan `PKL submit --file <path>`, hapus file temp itu, dan laporkan baris `✅ … → <link>` ke user.
+7. **Tawarkan isi yang bolong.** Kalau output `PKL check` menyebut "Hari hadir lain yang BELUM ada jurnalnya",
+   setelah jurnal tadi terkirim tanya **sekali**, singkat, sebutkan tanggalnya:
+   "Oh iya, ada N hari lagi yang belum ada jurnalnya (Sen 15, Sel 16, …). Mau sekalian kubuatkan drafnya dari riwayat
+   sesimu?" Kalau user setuju, lanjut ke **Alur "jurnal bolong"**. Kalau tidak, jangan diulang di sesi yang sama.
 
 ## Alur "jurnal bolong"
 
