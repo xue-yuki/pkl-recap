@@ -152,7 +152,7 @@ const hasCmd = (cmd) => {
 const PS = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"];
 const secretBackends = {
   "secret-tool": {
-    label: "GNOME Keyring / KWallet (secret-tool)",
+    label: /kde|plasma/i.test(process.env.XDG_CURRENT_DESKTOP || "") ? "KWallet" : "GNOME Keyring",
     available: () => !IS_WIN && !IS_MAC && hasCmd("secret-tool"),
     set(acct, pw) {
       const r = run("secret-tool", ["store", "--label=PKL Recap", "service", SERVICE, "account", acct], { input: pw });
@@ -180,7 +180,7 @@ const secretBackends = {
     del(acct) { run("security", ["delete-generic-password", "-a", acct, "-s", SERVICE]); },
   },
   dpapi: {
-    label: "Windows DPAPI (terenkripsi dengan akun Windows-mu)",
+    label: "penyimpanan terenkripsi Windows",
     available: () => IS_WIN,
     set(acct, pw) {
       const script = "$b=[Console]::In.ReadToEnd().Trim();$p=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b));" +
@@ -203,7 +203,7 @@ const secretBackends = {
     del() { rmCfg("secret.dpapi.json"); },
   },
   file: {
-    label: "file lokal (hanya bisa dibaca akunmu, izin 600)",
+    label: "file lokal (hanya bisa dibaca akunmu)",
     available: () => true,
     set(acct, pw) { writeJson("secret.json", { account: acct, password: pw }); },
     get(acct) { const s = readJson("secret.json"); return s && s.account === acct ? s.password : null; },
@@ -318,8 +318,16 @@ class Pkl {
       const xsrf = this.jar.get("XSRF-TOKEN");
       if (xsrf) h["X-XSRF-TOKEN"] = decodeURIComponent(xsrf);
       let res;
+      const doFetch = () => fetch(url, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
       try {
-        res = await fetch(url, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body), redirect: "manual" });
+        try { res = await doFetch(); }
+        catch (e) {
+          // Situs PKL kadang lambat/putus: coba ulang sekali untuk error jaringan sementara.
+          const c = e.cause?.code || e.code || "";
+          if (!["UND_ERR_CONNECT_TIMEOUT", "ETIMEDOUT", "ECONNRESET", "UND_ERR_SOCKET", "EAI_AGAIN"].includes(c) || process.env.CODEX_SANDBOX_NETWORK_DISABLED) throw e;
+          await new Promise((r) => setTimeout(r, 1500));
+          res = await doFetch();
+        }
       } catch (e) {
         const code = e.cause?.code || e.code || "";
         const sandboxed = process.env.CODEX_SANDBOX_NETWORK_DISABLED === "1" || process.env.CODEX_SANDBOX;
@@ -562,7 +570,8 @@ const C = {};
 C.help = () => out(`PKL Recap v${VERSION} — isi jurnal PKL dari agent AI (tool tidak resmi)
 
 Setup (di terminal-mu sendiri):
-  npx pkl-recap                  setup NIS + password, pasang skill, pengingat
+  npx pkl-recap                  dashboard (kalender jurnal + menu); setup kalau belum
+  npx pkl-recap setup            setup ulang: NIS + password, pasang skill, pengingat
   npx pkl-recap login            ganti akun / password saja
   npx pkl-recap install [--agent codex,claude-code]
                                  pasang skill ke agent (tanpa --agent: pilih dari daftar)
@@ -916,6 +925,8 @@ C.login = async (args) => {
 
 C.setup = async (args) => {
   banner();
+  const n = await updateNotice("    ");
+  if (n) out("\n" + n);
   const total = 3;
   step(1, total, "Akun PKL");
   await doLogin(args);
@@ -943,7 +954,7 @@ C.setup = async (args) => {
 };
 
 C.install = async (args) => {
-  banner();
+  if (!args.noBanner) banner();
   step(1, 1, "Pasang skill ke agent");
   const chosen = await installFlow(args);
   if (!chosen) { process.exitCode = 1; return; }
@@ -953,7 +964,7 @@ C.install = async (args) => {
 C.update = async (args) => {
   const cfg = loadConfig();
   if (!args.agent && cfg.agents?.length) args.agent = cfg.agents.join(",");
-  banner();
+  if (!args.noBanner) banner();
   step(1, 1, "Perbarui skill");
   const chosen = await installFlow(args);
   if (!chosen) { process.exitCode = 1; return; }
@@ -984,6 +995,8 @@ C.check = async (args) => {
   out(`✅ Login OK: ${props.auth?.user?.name || pkl.cfg.email}`);
   out(`   Default unit kerja: ${pkl.cfg.unit_kerja || "-"} · instruktur: ${pkl.cfg.instruktur || "-"}`);
   out(`   Jurnal ${hariTanggal(tanggal)}: ${j ? `sudah ada → ${BASE}/jurnal/${j.id}` : "belum ada"}`);
+  const v = await latestVersion();
+  if (v && newer(v, VERSION)) out(`   Info: pkl-recap ${v} tersedia (terpasang ${VERSION}). Sarankan user menjalankan: npx pkl-recap@latest update`);
 };
 
 function weekRange() {
@@ -1206,11 +1219,101 @@ C.remind = async (args) => {
     return;
   }
   // status
-  let on = false;
-  if (IS_WIN) on = run("schtasks", ["/Query", "/TN", "PKL Recap Reminder"]).status === 0;
-  else if (IS_MAC) on = fs.existsSync(path.join(os.homedir(), "Library", "LaunchAgents", "com.pkl-recap.remind.plist"));
-  else on = run("systemctl", ["--user", "is-enabled", `${UNIT}.timer`]).stdout?.trim() === "enabled" || (run("crontab", ["-l"]).stdout || "").includes(UNIT);
-  out(on ? "⏰ Pengingat: aktif" : "Pengingat: tidak aktif (aktifkan: remind install --jam 17:00)");
+  out(remindOn() ? "⏰ Pengingat: aktif" : "Pengingat: tidak aktif (aktifkan: remind install --jam 17:00)");
+};
+
+function remindOn() {
+  if (IS_WIN) return run("schtasks", ["/Query", "/TN", "PKL Recap Reminder"]).status === 0;
+  if (IS_MAC) return fs.existsSync(path.join(os.homedir(), "Library", "LaunchAgents", "com.pkl-recap.remind.plist"));
+  return run("systemctl", ["--user", "is-enabled", `${UNIT}.timer`]).stdout?.trim() === "enabled" || (run("crontab", ["-l"]).stdout || "").includes(UNIT);
+}
+
+// ── cek versi baru (maks sekali sehari, gagal diam-diam) ──
+const newer = (a, b) => { const x = a.split(".").map(Number), y = b.split(".").map(Number); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+async function latestVersion() {
+  if (process.env.PKL_NO_UPDATE_CHECK) return null;
+  const cache = readJson("update-check.json", {});
+  if (cache.at && Date.now() - cache.at < 864e5) return cache.latest || null;
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 1500);
+    const r = await fetch("https://registry.npmjs.org/pkl-recap/latest", { signal: ctl.signal });
+    clearTimeout(t);
+    const latest = r.ok ? (await r.json()).version : null;
+    try { writeJson("update-check.json", { at: Date.now(), latest }); } catch {}
+    return latest;
+  } catch { return null; }
+}
+async function updateNotice(indent = "  ") {
+  const v = await latestVersion();
+  if (v && newer(v, VERSION)) return `${indent}${yellow("!")} versi ${bold(v)} tersedia ${dim(`(kamu: ${VERSION})`)} → ${bold("npx pkl-recap@latest update")}`;
+  return null;
+}
+
+// ── menu pilih satu ──
+async function selectMenu(items) {
+  const stdin = process.stdin;
+  let cur = 0, drawn = 0;
+  const render = () => {
+    const L = items.map((it, i) => `  ${i === cur ? brand("▸") : " "} ${i === cur ? bold(it.label) : it.label}${it.hint ? "  " + dim(it.hint) : ""}`);
+    L.push(dim("  ↑↓ pindah · enter pilih · esc tutup"));
+    if (drawn) process.stdout.write(`\x1b[${drawn}A`);
+    process.stdout.write("\x1b[J" + L.join("\n") + "\n");
+    drawn = L.length;
+  };
+  process.stdout.write("\x1b[?25l");
+  render();
+  return new Promise((resolve) => {
+    stdin.setRawMode(true); stdin.resume(); stdin.setEncoding("utf8");
+    const finish = (v) => { stdin.setRawMode(false); stdin.pause(); stdin.removeListener("data", onKey); process.stdout.write("\x1b[?25h"); resolve(v); };
+    const onKey = (k) => {
+      if (k === "\x1b[A" || k === "k") cur = (cur - 1 + items.length) % items.length;
+      else if (k === "\x1b[B" || k === "j") cur = (cur + 1) % items.length;
+      else if (k === "\r" || k === "\n") return finish(items[cur].value);
+      else if (k === "\x1b" || k === "q" || k === "\x03") return finish(null);
+      render();
+    };
+    stdin.on("data", onKey);
+  });
+}
+
+// ── dashboard: `npx pkl-recap` kalau sudah setup ──
+C.dashboard = async (args) => {
+  const cfg = loadConfig();
+  banner();
+  const notice = updateNotice("    ");
+  const pkl = client();
+  let name = cfg.email;
+  try { name = (await pkl.createProps()).auth?.user?.name || name; }
+  catch (e) { out(`\n  ${red("✖")} ${e.message}`); out(dim("    Ganti akun / password: npx pkl-recap login")); return; }
+  const n = await notice;
+  if (n) out("\n" + n);
+  const where = (cfg.agents || []).map(agentName).join(", ") || (skillInstalled() ? "terpasang" : "");
+  out(`\n  ${green("✓")} ${bold(name)}  ${where ? dim(`· skill: ${where}`) : yellow("· skill belum dipasang → pilih menu pertama")}\n`);
+  try { for (const l of (await calendar(pkl)).lines) out(l); } catch {}
+  out("");
+  const on = remindOn();
+  const choice = await selectMenu([
+    { label: "Pasang skill ke agent lain", value: "install" },
+    { label: "Perbarui skill", hint: cfg.agents?.length ? `(${cfg.agents.map(agentName).join(", ")})` : "", value: "update" },
+    { label: `Pengingat harian: ${on ? green("aktif") : dim("nonaktif")}`, hint: on ? "enter untuk matikan" : "enter untuk nyalakan (17:00)", value: "remind" },
+    { label: "Ganti akun / password", value: "login" },
+    { label: "Hapus akun dari laptop ini", value: "logout" },
+    { label: "Tutup", value: null },
+  ]);
+  if (!choice) return;
+  if (choice === "install") return C.install({ ...args, _: ["install"], noBanner: true });
+  if (choice === "update") return C.update({ ...args, _: ["update"], noBanner: true });
+  if (choice === "login") { out(""); await doLogin({ "ganti-password": true }); return out(`\n ${green("✓")} ${bold("Akun diperbarui.")}`); }
+  if (choice === "remind") {
+    try { await C.remind({ _: ["remind", on ? "uninstall" : "install"] }); }
+    catch (e) { out(`  ${yellow("!")} ${e.message}`); }
+    return;
+  }
+  if (choice === "logout") {
+    const a = await ask(`  Yakin hapus akun, password, dan pengingat dari laptop ini? ${dim("[y/N]")} `);
+    if (/^y/i.test(a)) return C.logout();
+    return out(dim("  Tidak jadi."));
+  }
 };
 
 C.version = () => out(VERSION);
@@ -1239,7 +1342,11 @@ C.preview = async (args) => {
 export async function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
   let cmd = args._[0];
-  if (!cmd) cmd = process.stdin.isTTY && process.stdout.isTTY ? "setup" : "help";
+  if (!cmd) {
+    const cfg = loadConfig();
+    const interactive = process.stdin.isTTY && process.stdout.isTTY;
+    cmd = !interactive ? "help" : cfg.email && getPassword(cfg) ? "dashboard" : "setup";
+  }
   if (args.help || cmd === "--help" || cmd === "-h") cmd = "help";
   if (args.version || cmd === "-v") cmd = "version";
   const fn = C[cmd];

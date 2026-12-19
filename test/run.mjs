@@ -32,7 +32,7 @@ async function test(name, fn) {
 function cli(args, { env = {}, input } = {}) {
   return new Promise((resolve) => {
     const child = execFile(process.execPath, [CLI, ...args], {
-      env: { ...process.env, PKL_BASE_URL: mock.url, PKL_RECAP_HOME: home, PKL_SECRET_BACKEND: process.env.TEST_BACKEND || "file",
+      env: { ...process.env, PKL_NO_UPDATE_CHECK: "1", PKL_BASE_URL: mock.url, PKL_RECAP_HOME: home, PKL_SECRET_BACKEND: process.env.TEST_BACKEND || "file",
         CLAUDE_CONFIG_DIR: path.join(tmp, "claude"), CODEX_HOME: path.join(tmp, "codex"), XDG_DATA_HOME: path.join(tmp, "data"), ...env },
       timeout: 60000,
     }, (err, stdout, stderr) => resolve({ code: err ? (err.code ?? 1) : 0, out: stdout + stderr }));

@@ -46,6 +46,8 @@ npx pkl-recap
 
 Setelah itu buka agent-mu dan bilang **"recap"**.
 
+Jalankan `npx pkl-recap` lagi kapan saja untuk membuka **dashboard**: kalender jurnalmu, plus menu pasang/perbarui skill, pengingat, dan ganti akun.
+
 - Pasang ke agent lain: `npx pkl-recap install`
 - Perbarui skill: `npx pkl-recap@latest update`
 - Tanpa npm (langsung dari GitHub, butuh Git): `npx github:xue-yuki/pkl-recap`
@@ -91,6 +93,8 @@ Hapus semua data dari laptop (password, sesi, pengingat): `npx pkl-recap logout`
 ## Perintah manual
 
 ```
+npx pkl-recap              # dashboard (setup kalau belum)
+npx pkl-recap setup        # setup ulang dari awal
 npx pkl-recap login        # ganti akun / password
 npx pkl-recap install      # pasang skill ke agent (pilih dari daftar)
 npx pkl-recap update       # perbarui skill
