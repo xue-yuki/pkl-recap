@@ -1,0 +1,26 @@
+{
+  "name": "pkl-recap",
+  "version": "0.1.0",
+  "description": "Isi jurnal PKL SMK Telkom Purwokerto dari agent AI (Claude Code, Codex, OpenCode, Antigravity, dll). Tool tidak resmi.",
+  "type": "module",
+  "bin": {
+    "pkl-recap": "skills/pkl-recap/scripts/pkl.mjs"
+  },
+  "files": [
+    "skills/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node test/run.mjs"
+  },
+  "keywords": ["pkl", "jurnal", "smk-telkom", "agent-skills", "claude-code", "codex", "opencode"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xue-yuki/pkl-recap.git"
+  },
+  "license": "MIT"
+}

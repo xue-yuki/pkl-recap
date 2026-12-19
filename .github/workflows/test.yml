@@ -1,0 +1,41 @@
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Tes (penyimpanan file)
+        run: node test/run.mjs
+      - name: Tes (Windows DPAPI)
+        if: runner.os == 'Windows'
+        run: node test/run.mjs
+        env:
+          TEST_BACKEND: dpapi
+      - name: Tes (macOS Keychain)
+        if: runner.os == 'macOS'
+        run: node test/run.mjs
+        env:
+          TEST_BACKEND: keychain
+      - name: Cek isi paket npm
+        shell: bash
+        run: npm pack --dry-run 2>&1 | tee pack.txt && ! grep -qiE '\.env|secret|session\.json' pack.txt
+      - name: Skill terdeteksi oleh installer `skills`
+        shell: bash
+        run: npx -y skills add . --list 2>&1 | tee list.txt && grep -q pkl-recap list.txt
