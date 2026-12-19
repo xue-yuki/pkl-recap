@@ -8,7 +8,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.2.0";
+const VERSION = "0.2.1";
 const BASE = (process.env.PKL_BASE_URL || "https://pkl.smktelkom-pwt.sch.id").replace(/\/$/, "");
 const EMAIL_DOMAIN = "student.smktelkom-pwt.sch.id";
 const SERVICE = "pkl-recap";
@@ -588,17 +588,104 @@ const COLOR = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
 const sty = (code) => (t) => (COLOR ? `\x1b[${code}m${t}\x1b[0m` : String(t));
 const bold = sty("1"), dim = sty("2"), red = sty("31"), green = sty("32"), yellow = sty("33"), cyan = sty("36"), magenta = sty("35");
 
-function banner() {
-  const W = 46;
-  const row = (t, f = (x) => x) => cyan("│ ") + f(t) + " ".repeat(Math.max(0, W - 4 - t.length)) + cyan(" │");
+const TRUECOLOR = /truecolor|24bit/i.test(process.env.COLORTERM || "");
+const brand = (t) => (COLOR ? (TRUECOLOR ? `\x1b[38;2;230;30;43m${t}\x1b[0m` : `\x1b[31m${t}\x1b[0m`) : String(t));
+const vlen = (t) => String(t).replace(/\x1b\[[0-9;]*m/g, "").length;
+const AUTHOR = "Erlangga";
+const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+const WORDMARKS = {
+  future: {
+    pkl: ["┏━┓╻┏ ╻  ", "┣━┛┣┻┓┃  ", "╹  ╹ ╹┗━╸"],
+    recap: ["┏━┓┏━╸┏━╸┏━┓┏━┓", "┣┳┛┣╸ ┃  ┣━┫┣━┛", "╹┗╸┗━╸┗━╸╹ ╹╹  "],
+  },
+  pagga: {
+    pkl: ["█▀█░█░█░█░░", "█▀▀░█▀▄░█░░", "▀░░░▀░▀░▀▀▀"],
+    recap: ["█▀▄░█▀▀░█▀▀░█▀█░█▀█", "█▀▄░█▀▀░█░░░█▀█░█▀▀", "▀░▀░▀▀▀░▀▀▀░▀░▀░▀░░"],
+  },
+  block: {
+    pkl: ["   ▌  ▜ ", "▛▀▖▌▗▘▐ ", "▙▄▘▛▚ ▐ ", "▌  ▘ ▘ ▘"],
+    recap: ["               ", "▙▀▖▞▀▖▞▀▖▝▀▖▛▀▖", "▌  ▛▀ ▌ ▖▞▀▌▙▄▘", "▘  ▝▀▘▝▀ ▝▀▘▌  "],
+  },
+};
+const PLAIN_TERM = Boolean(process.env.PKL_ASCII) || (IS_WIN && !process.env.WT_SESSION && !process.env.TERM_PROGRAM);
+
+function banner(style = process.env.PKL_BANNER || "pagga") {
+  const meta = (label, val) => `${dim(label.padEnd(7))} ${val}`;
+  const rightW = Math.max(vlen(meta("versi", VERSION)), vlen(meta("author", AUTHOR)));
+  const right = [meta("versi", VERSION), meta("author", bold(AUTHOR))].map((t) => t + " ".repeat(rightW - vlen(t)));
+  const wm = WORDMARKS[style];
+  const col = wm && !PLAIN_TERM ? 4 + vlen(wm.pkl[0]) + 2 + vlen(wm.recap[0]) + 6 : 42; // kolom mulai versi/author
+  const line = (left, r = "") => (r ? left + " ".repeat(Math.max(2, col - vlen(left))) + r : left);
   out("");
-  out(cyan("╭" + "─".repeat(W - 2) + "╮"));
-  out(row(`PKL RECAP  ·  v${VERSION}`, (t) => bold(t)));
-  out(row("Jurnal PKL langsung dari agent AI-mu"));
-  out(row("tool tidak resmi · SMK Telkom Purwokerto", dim));
-  out(cyan("╰" + "─".repeat(W - 2) + "╯"));
+  if (!wm || PLAIN_TERM) {
+    out(line(` ${brand("▌")}  ${brand(bold("pkl"))} ${bold("recap")}`, right[0]));
+    out(line(`    ${dim('jurnal PKL, tinggal bilang "recap"')}`, right[1]));
+    return;
+  }
+  const rows = wm.pkl.length;
+  const metaAt = rows - 2; // versi & author sejajar dua baris terakhir wordmark
+  for (let i = 0; i < rows; i++) {
+    const left = ` ${brand("▌")}  ${brand(wm.pkl[i])}  ${bold(wm.recap[i])}`;
+    out(line(left, i >= metaAt ? right[i - metaAt] : ""));
+  }
+  out(`    ${dim('jurnal PKL, tinggal bilang "recap"')}`);
 }
-const step = (n, total, title) => out(`\n${magenta(bold(`[${n}/${total}]`))} ${bold(title)}`);
+const step = (n, total, title) => out(`\n ${brand(bold(String(n)))}${dim(`/${total}`)}  ${bold(title)}`);
+
+async function streakOf(pkl, sampai = ymd()) {
+  const [pres, jur] = await Promise.all([pkl.presensiRange(addDays(sampai, -90), sampai), pkl.jurnalRange(addDays(sampai, -90), sampai)]);
+  const J = new Set(jur.map((j) => String(j.tanggal).slice(0, 10)));
+  let streak = 0;
+  for (const p of pres.filter((p) => p.status === "hadir").sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)))) {
+    const d = String(p.tanggal).slice(0, 10);
+    if (J.has(d)) streak++;
+    else if (d === ymd()) continue; // hari ini belum selesai, jangan putuskan streak
+    else break;
+  }
+  return streak;
+}
+
+// Kalender jurnal ala grafik kontribusi: minggu per baris, Sen–Sab.
+async function calendar(pkl, weeks = 5) {
+  const today = ymd();
+  const dow = (parseYmd(today).getDay() + 6) % 7;
+  const mon0 = addDays(today, -dow - 7 * (weeks - 1));
+  const [pres, jur, streak] = await Promise.all([pkl.presensiRange(mon0, today), pkl.jurnalRange(mon0, today), streakOf(pkl, today)]);
+  const P = new Map(pres.map((p) => [String(p.tanggal).slice(0, 10), p.status]));
+  const J = new Set(jur.map((j) => String(j.tanggal).slice(0, 10)));
+  let terisi = 0, bolong = 0;
+  const LW = 14;
+  const L = [`   ${" ".repeat(LW)}${dim(["Sen", "Sel", "Rab", "Kam", "Jum", "Sab"].map((h) => h + " ").join(""))}`];
+  // lewati minggu-minggu awal yang belum ada data sama sekali (belum mulai PKL)
+  let w0 = 0;
+  while (w0 < weeks - 1 && ![0, 1, 2, 3, 4, 5].some((i) => { const d = addDays(mon0, 7 * w0 + i); return P.has(d) || J.has(d); })) w0++;
+  for (let w = w0; w < weeks; w++) {
+    const start = addDays(mon0, 7 * w), end = addDays(start, 5);
+    const sd = parseYmd(start), ed = parseYmd(end);
+    const label = sd.getMonth() === ed.getMonth()
+      ? `${sd.getDate()}–${ed.getDate()} ${BULAN[ed.getMonth()]}`
+      : `${sd.getDate()} ${BULAN[sd.getMonth()]}–${ed.getDate()} ${BULAN[ed.getMonth()]}`;
+    let row = `   ${dim(label.padEnd(LW))}`;
+    for (let i = 0; i < 6; i++) {
+      const d = addDays(start, i);
+      let c;
+      if (d > today) c = " ";
+      else if (J.has(d)) { c = green("■"); terisi++; }
+      else if (P.get(d) === "hadir") { if (d === today) c = yellow("■"); else { c = red("■"); bolong++; } }
+      else if (P.get(d)) c = cyan("■");
+      else c = dim("·");
+      row += ` ${c}  `;
+    }
+    L.push(row);
+  }
+  L.push("");
+  L.push(`   ${green("■")} ${dim("terisi")}   ${red("■")} ${dim("bolong")}   ${yellow("■")} ${dim("hari ini")}   ${cyan("■")} ${dim("izin/sakit")}   ${dim("· tidak hadir")}`);
+  L.push("");
+  L.push(`   ${bold(String(terisi))} ${dim("terisi")}  ${bolong ? red(bold(String(bolong))) : bold("0")} ${dim("bolong")}  ${bold(String(streak))} ${dim("hari streak")}`);
+  if (bolong) L.push(`   ${dim("→ bilang")} "jurnal yang bolong" ${dim("ke agent-mu")}`);
+  return { lines: L, terisi, bolong, streak };
+}
 
 function detectAgents() {
   const H = os.homedir();
@@ -622,31 +709,68 @@ function detectAgents() {
     .sort((a, b) => Number(b.detected) - Number(a.detected));
 }
 
+// Semua agent yang didukung installer `skills` (npx skills add … -a <id>)
+const ALL_AGENT_IDS = ("aider-desk amp antigravity antigravity-cli astrbot autohand-code augment bob claude-code openclaw cline " +
+  "codearts-agent codebuddy codemaker codestudio codex command-code continue cortex crush cursor deepagents devin dexto droid eve " +
+  "firebender forgecode fx gemini-cli github-copilot goose grok hermes-agent inference-sh jazz junie iflow-cli kilo kimchi " +
+  "kimi-code-cli kiro-cli kode lingma loaf mcpjam minimax-code mistral-vibe moxby mux opencode openhands ona pi posit-assistant " +
+  "qoder qoder-cn qwen-code replit reasonix rovodev roo sarvam-code tabnine-cli terramind tinycloud trae trae-cn warp windsurf " +
+  "zed zcode zencoder zenflow neovate pochi promptscript adal").split(" ");
+const AGENT_NAMES = {
+  "aider-desk": "AiderDesk", "github-copilot": "GitHub Copilot", "gemini-cli": "Gemini CLI", "kiro-cli": "Kiro CLI", "iflow-cli": "iFlow CLI",
+  "kimi-code-cli": "Kimi Code CLI", "tabnine-cli": "Tabnine CLI", openhands: "OpenHands", opencode: "OpenCode", "claude-code": "Claude Code",
+  "qwen-code": "Qwen Code", mcpjam: "MCPJam", "inference-sh": "inference.sh", "codearts-agent": "CodeArts Agent", codebuddy: "CodeBuddy",
+  codestudio: "Code Studio", deepagents: "Deep Agents", forgecode: "ForgeCode", roo: "Roo Code", rovodev: "Rovo Dev", "qoder-cn": "Qoder CN",
+  "trae-cn": "Trae CN", "antigravity-cli": "Antigravity CLI", zcode: "ZCode", fx: "fx", adal: "AdaL", astrbot: "AstrBot", openclaw: "OpenClaw",
+  "minimax-code": "MiniMax Code", "mistral-vibe": "Mistral Vibe", "posit-assistant": "Posit Assistant", promptscript: "PromptScript",
+  "hermes-agent": "Hermes Agent", "command-code": "Command Code", "autohand-code": "Autohand Code CLI", "sarvam-code": "Sarvam Code",
+};
+const agentName = (id) => AGENT_NAMES[id] || id.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
+
 async function pickAgents(list) {
   const stdin = process.stdin;
+  const byId = new Map(list.map((a) => [a.id, a]));
+  const lookup = (id) => byId.get(id) || { id, name: agentName(id) };
   if (!stdin.isTTY || typeof stdin.setRawMode !== "function") {
     list.forEach((a, i) => out(`  ${String(i + 1).padStart(2)}. ${a.name}${a.detected ? green("  terdeteksi") : ""}`));
+    out(dim(`      atau tulis ID agent lain, mis. windsurf, zed (${ALL_AGENT_IDS.length} didukung)`));
     const def = list.map((a, i) => (a.detected ? i + 1 : null)).filter(Boolean).join(",");
-    const ans = (await ask(`  Nomor agent, pisah koma${def ? ` [${def}]` : ""}: `)) || def;
-    return ans.split(/[,\s]+/).map(Number).filter((n) => n >= 1 && n <= list.length).map((n) => list[n - 1]);
+    const ans = (await ask(`  Nomor/ID agent, pisah koma${def ? ` [${def}]` : ""}: `)) || def;
+    return ans.split(/[,\s]+/).filter(Boolean).map((x) => (/^\d+$/.test(x) ? list[+x - 1] : ALL_AGENT_IDS.includes(x) ? lookup(x) : null)).filter(Boolean);
   }
-  let cur = 0, warn = "";
   const sel = new Set(list.filter((a) => a.detected).map((a) => a.id));
-  const lines = list.length + 2;
-  const render = (first) => {
-    if (!first) process.stdout.write(`\x1b[${lines}A`);
-    process.stdout.write("\x1b[J");
-    out(dim("  ↑↓ pindah · spasi centang · a semua · enter lanjut · esc batal"));
-    list.forEach((a, i) => {
-      const on = sel.has(a.id);
-      const raw = a.name.padEnd(16);
-      out(`  ${i === cur ? cyan("▸") : " "} ${on ? green("[x]") : dim("[ ]")} ${i === cur ? bold(raw) : raw}` +
-        `${a.detected ? green(" terdeteksi") : ""}${on && a.note ? yellow(`  ⚠ ${a.note}`) : ""}`);
-    });
-    out(warn ? yellow(`  ${warn}`) : "");
+  let mode = "list", cur = 0, query = "", warn = "", drawn = 0;
+  const results = () => {
+    const q = query.toLowerCase();
+    return ALL_AGENT_IDS.map(lookup).filter((a) => !q || a.id.includes(q) || a.name.toLowerCase().includes(q)).slice(0, 8);
+  };
+  const row = (a, i) => {
+    const on = sel.has(a.id), raw = a.name.padEnd(18);
+    return `  ${i === cur ? brand("▸") : " "} ${on ? green("[x]") : dim("[ ]")} ${i === cur ? bold(raw) : raw}` +
+      `${a.detected ? green("terdeteksi") : ""}${on && a.note ? yellow(`  ! ${a.note}`) : ""}`;
+  };
+  const render = () => {
+    const L = [];
+    if (mode === "list") {
+      L.push(dim("  ↑↓ pindah · spasi centang · / cari agent lain · enter lanjut · esc batal"));
+      list.forEach((a, i) => L.push(row(a, i)));
+      L.push(`  ${cur === list.length ? brand("▸") : " "} ${dim(`/  cari dari ${ALL_AGENT_IDS.length} agent (windsurf, zed, trae, roo, warp…)`)}`);
+      const extra = [...sel].filter((id) => !byId.has(id)).map((id) => lookup(id).name);
+      if (extra.length) L.push(`    ${dim("juga dipilih:")} ${extra.join(", ")}`);
+    } else {
+      L.push(dim("  ketik untuk cari · ↑↓ pindah · spasi centang · enter/esc kembali"));
+      L.push(`  ${brand("/")} ${query}${dim("▏")}`);
+      const r = results();
+      if (!r.length) L.push(dim("    (tidak ada yang cocok)"));
+      r.forEach((a, i) => L.push(row(a, i)));
+    }
+    L.push(warn ? yellow(`  ${warn}`) : "");
+    if (drawn) process.stdout.write(`\x1b[${drawn}A`);
+    process.stdout.write("\x1b[J" + L.join("\n") + "\n");
+    drawn = L.length;
   };
   process.stdout.write("\x1b[?25l");
-  render(true);
+  render();
   return new Promise((resolve) => {
     stdin.setRawMode(true); stdin.resume(); stdin.setEncoding("utf8");
     const finish = (val) => {
@@ -654,17 +778,31 @@ async function pickAgents(list) {
       process.stdout.write("\x1b[?25h");
       resolve(val);
     };
+    const toggle = (id) => (sel.has(id) ? sel.delete(id) : sel.add(id));
     const onKey = (k) => {
       warn = "";
-      if (k === "\x1b[A" || k === "k") cur = (cur - 1 + list.length) % list.length;
-      else if (k === "\x1b[B" || k === "j") cur = (cur + 1) % list.length;
-      else if (k === " ") { const id = list[cur].id; sel.has(id) ? sel.delete(id) : sel.add(id); }
-      else if (k === "a") { if (sel.size === list.length) sel.clear(); else list.forEach((a) => sel.add(a.id)); }
-      else if (k === "\r" || k === "\n") {
-        if (!sel.size) warn = "Pilih minimal satu agent (spasi untuk mencentang).";
-        else { render(false); return finish(list.filter((a) => sel.has(a.id))); }
-      } else if (k === "\x1b" || k === "q" || k === "\x03") { render(false); return finish(null); }
-      render(false);
+      const n = mode === "list" ? list.length + 1 : results().length;
+      if (k === "\x03") { render(); return finish(null); }
+      if (k === "\x1b[A") cur = (cur - 1 + Math.max(n, 1)) % Math.max(n, 1);
+      else if (k === "\x1b[B") cur = (cur + 1) % Math.max(n, 1);
+      else if (mode === "list") {
+        if (k === "k") cur = (cur - 1 + n) % n;
+        else if (k === "j") cur = (cur + 1) % n;
+        else if (k === "/" || (k === " " && cur === list.length)) { mode = "search"; query = ""; cur = 0; }
+        else if (k === " ") toggle(list[cur].id);
+        else if (k === "a") { if (list.every((a) => sel.has(a.id))) list.forEach((a) => sel.delete(a.id)); else list.forEach((a) => sel.add(a.id)); }
+        else if (k === "\r" || k === "\n") {
+          if (!sel.size) warn = "Pilih minimal satu agent (spasi untuk mencentang).";
+          else { render(); return finish([...sel].map(lookup)); }
+        } else if (k === "\x1b" || k === "q") { render(); return finish(null); }
+      } else {
+        const r = results();
+        if (k === " ") { if (r[cur]) toggle(r[cur].id); }
+        else if (k === "\r" || k === "\n" || k === "\x1b") { mode = "list"; cur = 0; }
+        else if (k === "\x7f" || k === "\b") { if (query) { query = query.slice(0, -1); cur = 0; } else { mode = "list"; cur = 0; } }
+        else if (/^[\w .-]+$/.test(k)) { query += k.replace(/\s/g, ""); cur = 0; }
+      }
+      render();
     };
     stdin.on("data", onKey);
   });
@@ -743,7 +881,7 @@ async function doLogin(args) {
     const pw = process.env.PKL_PASSWORD || saved || await askHidden("  Password: ");
     saved = null; // kalau yang tersimpan gagal, percobaan berikutnya minta ketik
     if (!pw) { out(yellow("  Password kosong.")); continue; }
-    process.stdout.write(`  ${dim("⏳ Mengecek login…")} `);
+    process.stdout.write(`  ${dim("mengecek login…")} `);
     const pkl = new Pkl({ email });
     try {
       await pkl.login(email, pw);
@@ -781,6 +919,7 @@ C.setup = async (args) => {
   const total = 3;
   step(1, total, "Akun PKL");
   await doLogin(args);
+  try { out(""); for (const l of (await calendar(client())).lines) out(l); } catch {}
   let chosen = [];
   if (args["no-skill"]) step(2, total, `Pasang skill ${dim("(dilewati)")}`);
   else { step(2, total, "Pasang skill ke agent"); chosen = await installFlow(args); }
@@ -789,15 +928,15 @@ C.setup = async (args) => {
     const a = args.remind === true ? "y" : await ask(`  Ingatkan jam 17:00 (Sen–Sab) kalau jurnal hari itu belum diisi? ${dim("[y/N]")} `);
     if (/^y/i.test(a)) {
       try { await C.remind({ _: ["remind", "install"], jam: args.jam }); }
-      catch (e) { out(yellow(`  ⚠ Pengingat tidak bisa dipasang: ${e.message}`)); out(dim("    Tidak apa-apa — agent tetap menawarkan recap saat kamu selesai kerja.")); }
+      catch (e) { out(`  ${yellow("!")} Pengingat tidak bisa dipasang: ${e.message}`); out(dim("    Tidak apa-apa — agent tetap menawarkan recap saat kamu selesai kerja.")); }
     } else out(dim("  Dilewati. Aktifkan kapan saja: npx pkl-recap remind install"));
   }
   out("");
   if (args["no-skill"] || chosen?.length) {
-    out(`${green(bold("🎉 Beres!"))} Buka agent-mu lalu bilang ${bold('"recap"')}.`);
+    out(` ${green("✓")} ${bold("Beres.")} Buka agent-mu lalu bilang ${bold('"recap"')}.`);
     if (chosen?.some((a) => a.id === "codex")) out(dim('   Codex: saat diminta izin akses jaringan untuk perintah pkl-recap, pilih setuju.'));
   } else {
-    out(yellow("⚠ Akun sudah tersimpan, tapi skill belum terpasang."));
+    out(` ${yellow("!")} Akun sudah tersimpan, tapi skill belum terpasang.`);
     out(`   Pasang dengan: ${bold(`${INSTALL_CMD} install`)}`);
     process.exitCode = 1;
   }
@@ -808,7 +947,7 @@ C.install = async (args) => {
   step(1, 1, "Pasang skill ke agent");
   const chosen = await installFlow(args);
   if (!chosen) { process.exitCode = 1; return; }
-  out(`\n${green(bold("🎉 Beres!"))} Buka agent-mu lalu bilang ${bold('"recap"')}.`);
+  out(`\n ${green("✓")} ${bold("Beres.")} Buka agent-mu lalu bilang ${bold('"recap"')}.`);
 };
 
 C.update = async (args) => {
@@ -855,6 +994,12 @@ function weekRange() {
 
 C.status = async (args) => {
   const pkl = client();
+  if (!args.tabel && !args.dari && !args.sampai) {
+    out(`\n ${brand("▌")}${bold("jurnal kamu")}  ${dim(`${weekRange()[1]}`)}\n`);
+    for (const l of (await calendar(pkl)).lines) out(l);
+    out(dim("\n   (tabel lengkap: status --tabel)"));
+    return;
+  }
   let [dari, sampai] = weekRange();
   if (args.dari) dari = resolveTanggal(args.dari);
   if (args.sampai) sampai = resolveTanggal(args.sampai);
@@ -868,17 +1013,7 @@ C.status = async (args) => {
     if (!p && !j && parseYmd(d).getDay() === 0) continue;
     out(`${hariTanggal(d).padEnd(21)} ${(p?.status || "-").padEnd(10)} ${String(p?.jam_masuk || "-").slice(0, 5).padEnd(6)} ${String(p?.jam_pulang || "-").slice(0, 5).padEnd(7)} ${j ? "✅" : p?.status === "hadir" ? "❌ belum" : "-"}`);
   }
-  // streak: hari hadir berturut-turut (mundur dari hari ini) yang jurnalnya terisi
-  const all = await pkl.presensiRange(addDays(sampai, -90), sampai);
-  const allJ = new Set((await pkl.jurnalRange(addDays(sampai, -90), sampai)).map((j) => String(j.tanggal).slice(0, 10)));
-  let streak = 0;
-  for (const p of all.filter((p) => p.status === "hadir").sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)))) {
-    const d = String(p.tanggal).slice(0, 10);
-    if (allJ.has(d)) streak++;
-    else if (d === ymd()) continue; // hari ini belum selesai, jangan putuskan streak
-    else break;
-  }
-  out(`\n🔥 Streak jurnal: ${streak} hari hadir berturut-turut sudah terisi.`);
+  out(`\n🔥 Streak jurnal: ${await streakOf(pkl, sampai)} hari hadir berturut-turut sudah terisi.`);
 };
 
 C.bolong = async (args) => {
@@ -1079,6 +1214,26 @@ C.remind = async (args) => {
 };
 
 C.version = () => out(VERSION);
+
+C.preview = async (args) => {
+  if (args.semua) {
+    for (const st of Object.keys(WORDMARKS)) { out(`\n${dim(`── ${st} ${"─".repeat(40)}`)}`); banner(st); }
+    out(""); return;
+  }
+  banner();
+  step(1, 3, "Akun PKL");
+  const pkl = client();
+  const props = await pkl.createProps();
+  out(`  ${green("✓")} Halo, ${bold(props.auth?.user?.name || pkl.cfg.email)}`);
+  out(`  ${green("✓")} Password disimpan di ${secretBackends[pkl.cfg.secret_backend || "file"].label}`);
+  out("");
+  for (const l of (await calendar(pkl)).lines) out(l);
+  step(2, 3, "Pasang skill ke agent");
+  out(dim("  (pilihan agent muncul di sini)"));
+  step(3, 3, `Pengingat ${dim("(opsional)")}`);
+  out(dim("  …"));
+  out(`\n ${green("✓")} ${bold("Beres.")} Buka agent-mu lalu bilang ${bold('"recap"')}.\n`);
+};
 
 // ───────────────────────── main ─────────────────────────
 export async function main(argv = process.argv.slice(2)) {
