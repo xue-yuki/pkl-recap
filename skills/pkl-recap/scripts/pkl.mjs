@@ -8,7 +8,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.1.0";
+const VERSION = "0.1.1";
 const BASE = (process.env.PKL_BASE_URL || "https://pkl.smktelkom-pwt.sch.id").replace(/\/$/, "");
 const EMAIL_DOMAIN = "student.smktelkom-pwt.sch.id";
 const SERVICE = "pkl-recap";
@@ -258,6 +258,8 @@ function askHidden(q) {
     let buf = "";
     stdin.setRawMode(true); stdin.resume(); stdin.setEncoding("utf8");
     const onData = (chunk) => {
+      // Buang kode escape terminal (panah, bracketed paste \e[200~ … \e[201~, dll.)
+      chunk = chunk.replace(/\x1b\[[0-9;?]*[~A-Za-z]|\x1bO[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b./g, "");
       for (const ch of chunk) {
         if (ch === "\r" || ch === "\n") {
           stdin.setRawMode(false); stdin.pause(); stdin.removeListener("data", onData);
@@ -566,8 +568,14 @@ async function doLogin(args) {
     if (nis && !/^[\w.+-]+(@[\w.-]+)?$/.test(nis)) { out("   NIS tidak valid, coba lagi."); nis = ""; }
   }
   const email = nis.includes("@") ? nis : `${nis}@${EMAIL_DOMAIN}`;
+  let saved = !process.env.PKL_PASSWORD && cfg.email === email ? getPassword(cfg) : null;
+  if (saved && !args["ganti-password"]) {
+    const a = await ask("Password sudah tersimpan di laptop ini. Pakai yang tersimpan? [Y/n] ");
+    if (/^n/i.test(a)) saved = null;
+  } else saved = null;
   for (let attempt = 1; ; attempt++) {
-    const pw = process.env.PKL_PASSWORD || await askHidden("Password: ");
+    const pw = process.env.PKL_PASSWORD || saved || await askHidden("Password: ");
+    saved = null; // kalau yang tersimpan gagal, percobaan berikutnya minta ketik
     if (!pw) { out("   Password kosong."); continue; }
     process.stdout.write("⏳ Mengecek login... ");
     const pkl = new Pkl({ email });
@@ -588,6 +596,7 @@ async function doLogin(args) {
       return { user, last };
     } catch (e) {
       out(`❌ ${e.message}`);
+      if (/Login gagal/.test(e.message) && !process.env.PKL_PASSWORD) out("   Cek Caps Lock / salah ketik — ketikan password memang tidak terlihat. Coba lagi:");
       if (process.env.PKL_PASSWORD || attempt >= 3 || !(e instanceof PklError) || !/Login gagal/.test(e.message)) throw new PklError("Setup dibatalkan.");
     }
   }
