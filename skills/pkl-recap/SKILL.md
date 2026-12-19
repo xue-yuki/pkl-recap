@@ -16,7 +16,7 @@ Skrip ada di `scripts/pkl.mjs`, di folder yang sama dengan file SKILL.md ini. Di
 node "<folder SKILL.md ini>/scripts/pkl.mjs"
 ```
 
-Kalau folder itu tidak bisa dipastikan, pakai `npx -y pkl-recap` sebagai pengganti `PKL`.
+Kalau folder itu tidak bisa dipastikan, pakai `npx -y github:xue-yuki/pkl-recap` sebagai pengganti `PKL`.
 Perintah ini sama di Linux, macOS, dan Windows (PowerShell/CMD). Jangan pakai heredoc atau pipe khusus bash.
 
 | Perintah | Kegunaan |
@@ -38,7 +38,7 @@ Perintah ini sama di Linux, macOS, dan Windows (PowerShell/CMD). Jangan pakai he
 2. **Jangan mengarang pekerjaan.** Tulis hanya yang terlihat di sesi ini atau di `PKL sesi`. Kalau sumbernya tipis atau
    tidak ada, tanya user: "Hari itu ngerjain apa aja?".
 3. **Jangan pernah meminta, menerima, atau mengetik password.** Kalau belum setup (error "Belum setup"/"Belum login"),
-   suruh user menjalankan `npx pkl-recap` di terminal mereka sendiri. Kalau user menempel password di chat, jangan dipakai,
+   suruh user menjalankan `npx github:xue-yuki/pkl-recap` di terminal mereka sendiri. Kalau user menempel password di chat, jangan dipakai,
    dan sarankan mereka segera mengganti password.
 4. **Presensi tidak diisi.** Presensi memakai GPS dan harus dilakukan user sendiri di situs.
 5. **Jangan memasukkan data rahasia ke jurnal**: password, token, IP, nama file/path internal, data pelanggan, atau
@@ -100,14 +100,14 @@ Perintah ini sama di Linux, macOS, dan Windows (PowerShell/CMD). Jangan pakai he
 - **Status**: `PKL status`, ringkas hasilnya (berapa yang bolong, streak), lalu tawarkan isi yang bolong.
 - **Pengingat**: `PKL remind install --jam 17:00` (Senin–Sabtu, hanya muncul kalau jurnal hari itu belum diisi),
   `PKL remind uninstall`, `PKL remind status`.
-- **Ganti akun / hapus data**: user menjalankan sendiri di terminal: `npx pkl-recap login` / `npx pkl-recap logout`.
+- **Ganti akun / hapus data**: user menjalankan sendiri di terminal: `npx github:xue-yuki/pkl-recap login` / `npx github:xue-yuki/pkl-recap logout`.
 - **Tawaran proaktif**: kalau user tampak menutup sesi kerja dan belum recap hari ini, tanyakan sekali:
   "Mau sekalian recap jurnal hari ini?" Jangan memaksa.
 
 ## Kalau error
 
-- `Belum setup` / `Belum login` → user menjalankan `npx pkl-recap` di terminal sendiri.
-- `Login gagal` → password berubah; user menjalankan `npx pkl-recap login`.
+- `Belum setup` / `Belum login` → user menjalankan `npx github:xue-yuki/pkl-recap` di terminal sendiri.
+- `Login gagal` → password berubah; user menjalankan `npx github:xue-yuki/pkl-recap login`.
 - `Diblokir Cloudflare` → jaringan ini ditolak situs PKL; coba dari WiFi rumah atau hotspot HP.
 - `Ditolak situs: …` → tampilkan pesannya, perbaiki draf, lalu tampilkan lagi ke user.
 - Struktur situs berubah → laporkan pesan error-nya; jangan menebak-nebak endpoint lain.

@@ -11,10 +11,10 @@ mendukung [Agent Skills](https://skills.sh). Bisa dipakai di Linux, macOS, dan W
 
 ## Pasang
 
-Butuh [Node.js](https://nodejs.org) 20 ke atas. Jalankan di terminal (di Windows pakai PowerShell atau Windows Terminal):
+Butuh [Node.js](https://nodejs.org) 20 ke atas dan [Git](https://git-scm.com). Jalankan di terminal (di Windows pakai PowerShell atau Windows Terminal):
 
 ```
-npx pkl-recap
+npx github:xue-yuki/pkl-recap
 ```
 
 ```
@@ -67,28 +67,28 @@ Agent juga otomatis:
 > 🔑 **Masih pakai password default dari sekolah? Segera ganti.** Kalau semua akun memakai password yang sama,
 > siapa pun yang tahu NIS-mu bisa masuk ke akunmu.
 
-Hapus semua data dari laptop (password, sesi, pengingat): `npx pkl-recap logout`
+Hapus semua data dari laptop (password, sesi, pengingat): `npx github:xue-yuki/pkl-recap logout`
 
 ## Perintah manual
 
 ```
-npx pkl-recap login        # ganti akun / password
-npx pkl-recap check        # tes login
-npx pkl-recap status       # presensi vs jurnal minggu ini
-npx pkl-recap bolong       # hari hadir tanpa jurnal
-npx pkl-recap remind install --jam 17:00
-npx pkl-recap logout
-npx pkl-recap --help
+npx github:xue-yuki/pkl-recap login        # ganti akun / password
+npx github:xue-yuki/pkl-recap check        # tes login
+npx github:xue-yuki/pkl-recap status       # presensi vs jurnal minggu ini
+npx github:xue-yuki/pkl-recap bolong       # hari hadir tanpa jurnal
+npx github:xue-yuki/pkl-recap remind install --jam 17:00
+npx github:xue-yuki/pkl-recap logout
+npx github:xue-yuki/pkl-recap --help
 ```
 
 ## Masalah umum
 
 | Pesan | Solusi |
 |---|---|
-| `Belum setup` | Jalankan `npx pkl-recap` di terminal |
-| `Login gagal` | Password berubah? Jalankan `npx pkl-recap login` |
+| `Belum setup` | Jalankan `npx github:xue-yuki/pkl-recap` di terminal |
+| `Login gagal` | Password berubah? Jalankan `npx github:xue-yuki/pkl-recap login` |
 | `Diblokir Cloudflare` | Jaringanmu ditolak situs PKL. Coba WiFi lain atau hotspot HP |
-| Git Bash tidak bisa mengetik password | Pakai PowerShell/CMD, atau `winpty npx pkl-recap` |
+| Git Bash tidak bisa mengetik password | Pakai PowerShell/CMD, atau `winpty npx github:xue-yuki/pkl-recap` |
 
 ## Pengembangan
 

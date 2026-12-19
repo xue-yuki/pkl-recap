@@ -250,7 +250,7 @@ function ask(q) {
 function askHidden(q) {
   const stdin = process.stdin;
   if (!stdin.isTTY || typeof stdin.setRawMode !== "function") {
-    if (process.env.MSYSTEM) throw new PklError("Terminal ini (Git Bash/MSYS) tidak bisa menyembunyikan ketikan password.\n   Jalankan dari PowerShell / CMD / Windows Terminal, atau: winpty npx pkl-recap");
+    if (process.env.MSYSTEM) throw new PklError("Terminal ini (Git Bash/MSYS) tidak bisa menyembunyikan ketikan password.\n   Jalankan dari PowerShell / CMD / Windows Terminal, atau: winpty npx github:xue-yuki/pkl-recap");
     throw new PklError("Butuh terminal interaktif untuk mengetik password. Jalankan perintah ini langsung di terminal-mu.");
   }
   process.stdout.write(q);
@@ -370,7 +370,7 @@ class Pkl {
   async ensureLogin(page, retry) {
     if (!Pkl.isLogin(page)) return page;
     const pw = getPassword(this.cfg);
-    if (!this.cfg.email || !pw) throw new PklError("Belum login. Jalankan `npx pkl-recap` di terminal-mu untuk setup NIS & password.");
+    if (!this.cfg.email || !pw) throw new PklError("Belum login. Jalankan `npx github:xue-yuki/pkl-recap` di terminal-mu untuk setup NIS & password.");
     await this.login(this.cfg.email, pw);
     const again = await retry();
     if (Pkl.isLogin(again)) throw new PklError("Masih diarahkan ke halaman login setelah login ulang.");
@@ -539,7 +539,7 @@ const C = {};
 C.help = () => out(`PKL Recap v${VERSION} — isi jurnal PKL dari agent AI (tool tidak resmi)
 
 Setup (di terminal-mu sendiri):
-  npx pkl-recap                 setup NIS + password, lalu pasang skill ke agent
+  npx github:xue-yuki/pkl-recap                 setup NIS + password, lalu pasang skill ke agent
   pkl.mjs login                 setup/ganti akun tanpa memasang skill
   pkl.mjs logout                hapus password, sesi, dan pengingat dari laptop ini
 
@@ -622,7 +622,7 @@ C.logout = async () => {
 
 function client() {
   const cfg = loadConfig();
-  if (!cfg.email && !process.env.PKL_NIS) throw new PklError("Belum setup. Minta user menjalankan `npx pkl-recap` di terminal mereka sendiri (jangan minta password di chat).");
+  if (!cfg.email && !process.env.PKL_NIS) throw new PklError("Belum setup. Minta user menjalankan `npx github:xue-yuki/pkl-recap` di terminal mereka sendiri (jangan minta password di chat).");
   if (!cfg.email) cfg.email = `${process.env.PKL_NIS}@${EMAIL_DOMAIN}`;
   return new Pkl(cfg);
 }
