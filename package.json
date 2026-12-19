@@ -1,6 +1,6 @@
 {
   "name": "pkl-recap",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Isi jurnal PKL SMK Telkom Purwokerto dari agent AI (Claude Code, Codex, OpenCode, Antigravity, dll). Tool tidak resmi.",
   "type": "module",
   "bin": {

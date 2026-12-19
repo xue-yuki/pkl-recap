@@ -8,7 +8,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.1.1";
+const VERSION = "0.1.2";
 const BASE = (process.env.PKL_BASE_URL || "https://pkl.smktelkom-pwt.sch.id").replace(/\/$/, "");
 const EMAIL_DOMAIN = "student.smktelkom-pwt.sch.id";
 const SERVICE = "pkl-recap";
@@ -228,7 +228,10 @@ function storeSecret(acct, pw) {
       if (secretBackends[k].get(acct) !== pw) throw new Error("verifikasi baca-ulang gagal");
       return k;
     } catch (e) {
-      if (k !== "file") out(`⚠️  ${secretBackends[k].label} tidak bisa dipakai (${String(e.message).trim().slice(0, 120)}). Pakai cadangan file lokal.`);
+      if (k !== "file") {
+        const why = /not provided by any \.service|org\.freedesktop\.secrets|Cannot autolaunch|DBus/i.test(String(e.message)) ? "keyring tidak aktif di sistem ini" : String(e.message).trim().slice(0, 100);
+        out(`ℹ️  ${secretBackends[k].label} tidak bisa dipakai (${why}), jadi password disimpan di file lokal.`);
+      }
       else throw e;
     }
   }
@@ -591,7 +594,6 @@ async function doLogin(args) {
         instruktur: cfg.instruktur || last?.instruktur || "", unit_kerja: cfg.unit_kerja || last?.unit_kerja || "",
       });
       out(`🔐 Password disimpan di: ${secretBackends[backend].label}`);
-      if (backend === "file") out("   (Tidak ada keyring di sistem ini. File hanya bisa dibaca akun OS-mu.)");
       try { fs.copyFileSync(SELF, cfgPath("pkl.mjs")); } catch {}
       return { user, last };
     } catch (e) {
@@ -608,7 +610,10 @@ C.setup = async (args) => {
   await doLogin(args);
   if (!args["no-remind"]) {
     const a = args.remind === true ? "y" : await ask("\n⏰ Mau pengingat jam 17:00 (Sen–Sab) kalau jurnal hari itu belum diisi? [y/N] ");
-    if (/^y/i.test(a)) await C.remind({ _: ["remind", "install"], jam: args.jam });
+    if (/^y/i.test(a)) {
+      try { await C.remind({ _: ["remind", "install"], jam: args.jam }); }
+      catch (e) { out(`⚠️  Pengingat tidak bisa dipasang: ${e.message}\n   Tidak apa-apa, setup tetap lanjut. Agent tetap menawarkan recap saat kamu selesai kerja.`); }
+    }
   }
   if (args["no-skill"]) return out("\nSelesai.");
   out("\n🧩 Memasang skill ke agent-mu (pilih agent dari daftar)...\n");
@@ -851,7 +856,7 @@ C.remind = async (args) => {
       const cur = run("crontab", ["-l"]).stdout || "";
       const line = `${+mm} ${+hh} * * 1-6 "${node}" "${script}" remind run # ${UNIT}`;
       run("crontab", ["-"], { input: cur.split("\n").filter((l) => !l.includes(UNIT) && l).concat(line).join("\n") + "\n" });
-    } else throw new PklError("Tidak ada systemd/cron di sistem ini — pengingat tidak bisa dipasang.");
+    } else throw new PklError("di sistem ini tidak ada systemd (user) maupun cron. Kalau mau, pasang cron (cronie) lalu jalankan: remind install");
     return out(`⏰ Pengingat aktif: Senin–Sabtu ${hh}:${mm}, hanya muncul kalau jurnal hari itu belum diisi.`);
   }
   if (sub === "uninstall") {

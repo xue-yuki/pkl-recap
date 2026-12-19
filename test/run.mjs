@@ -76,6 +76,18 @@ await test("login benar → config + secret tersimpan", async () => {
   assert.ok(!JSON.stringify(cfg).includes(PW), "password tidak boleh ada di config.json");
   if (process.platform !== "win32") assert.equal(fs.statSync(path.join(home, "config.json")).mode & 0o777, 0o600);
 });
+await test("setup tanpa keyring & tanpa systemd/cron → tetap selesai (regresi)", async () => {
+  if (process.platform !== "linux") return;
+  const bin = path.join(tmp, "emptybin"); fs.mkdirSync(bin, { recursive: true });
+  try { fs.symlinkSync(process.execPath, path.join(bin, "node")); } catch {}
+  const h2 = path.join(tmp, "home-setup");
+  const r = await cli(["setup", "--remind", "--no-skill"], { env: { PATH: bin, HOME: path.join(tmp, "fakehome"), PKL_RECAP_HOME: h2,
+    PKL_SECRET_BACKEND: "secret-tool", PKL_NIS: NIS, PKL_PASSWORD: PW } });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /Pengingat tidak bisa dipasang/);
+  assert.match(r.out, /Selesai/);
+  assert.ok(fs.existsSync(path.join(h2, "secret.json")));
+});
 await test("check (password dibaca dari penyimpanan, bukan env)", async () => {
   const r = await cli(["check"]);
   assert.equal(r.code, 0, r.out); assert.match(r.out, /belum ada/);
