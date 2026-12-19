@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 // PKL Recap — isi jurnal PKL (pkl.smktelkom-pwt.sch.id) dari agent AI mana pun.
 // Tanpa dependensi. Butuh Node.js >= 20. Tool tidak resmi.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.1.3";
+const VERSION = "0.2.0";
 const BASE = (process.env.PKL_BASE_URL || "https://pkl.smktelkom-pwt.sch.id").replace(/\/$/, "");
 const EMAIL_DOMAIN = "student.smktelkom-pwt.sch.id";
 const SERVICE = "pkl-recap";
-const SKILL_SOURCE = "xue-yuki/pkl-recap";
+const SKILL_SOURCE = process.env.PKL_SKILL_SOURCE || "xue-yuki/pkl-recap";
+const INSTALL_CMD = "npx pkl-recap";
 const SELF = fileURLToPath(import.meta.url);
 const IS_WIN = process.platform === "win32";
 const IS_MAC = process.platform === "darwin";
@@ -247,13 +248,17 @@ function getPassword(cfg) {
 // ───────────────────────── prompt ─────────────────────────
 function ask(q) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((res) => rl.question(q, (a) => { rl.close(); res(a.trim()); }));
+  return new Promise((res) => {
+    let done = false;
+    rl.question(q, (a) => { done = true; rl.close(); res(a.trim()); });
+    rl.on("close", () => { if (!done) { done = true; out(""); res(""); } });
+  });
 }
 
 function askHidden(q) {
   const stdin = process.stdin;
   if (!stdin.isTTY || typeof stdin.setRawMode !== "function") {
-    if (process.env.MSYSTEM) throw new PklError("Terminal ini (Git Bash/MSYS) tidak bisa menyembunyikan ketikan password.\n   Jalankan dari PowerShell / CMD / Windows Terminal, atau: winpty npx github:xue-yuki/pkl-recap");
+    if (process.env.MSYSTEM) throw new PklError("Terminal ini (Git Bash/MSYS) tidak bisa menyembunyikan ketikan password.\n   Jalankan dari PowerShell / CMD / Windows Terminal, atau: winpty npx pkl-recap");
     throw new PklError("Butuh terminal interaktif untuk mengetik password. Jalankan perintah ini langsung di terminal-mu.");
   }
   process.stdout.write(q);
@@ -388,7 +393,7 @@ class Pkl {
   async ensureLogin(page, retry) {
     if (!Pkl.isLogin(page)) return page;
     const pw = getPassword(this.cfg);
-    if (!this.cfg.email || !pw) throw new PklError("Belum login. Jalankan `npx github:xue-yuki/pkl-recap` di terminal-mu untuk setup NIS & password.");
+    if (!this.cfg.email || !pw) throw new PklError("Belum login. Jalankan `npx pkl-recap` di terminal-mu untuk setup NIS & password.");
     await this.login(this.cfg.email, pw);
     const again = await retry();
     if (Pkl.isLogin(again)) throw new PklError("Masih diarahkan ke halaman login setelah login ulang.");
@@ -557,9 +562,12 @@ const C = {};
 C.help = () => out(`PKL Recap v${VERSION} — isi jurnal PKL dari agent AI (tool tidak resmi)
 
 Setup (di terminal-mu sendiri):
-  npx github:xue-yuki/pkl-recap                 setup NIS + password, lalu pasang skill ke agent
-  pkl.mjs login                 setup/ganti akun tanpa memasang skill
-  pkl.mjs logout                hapus password, sesi, dan pengingat dari laptop ini
+  npx pkl-recap                  setup NIS + password, pasang skill, pengingat
+  npx pkl-recap login            ganti akun / password saja
+  npx pkl-recap install [--agent codex,claude-code]
+                                 pasang skill ke agent (tanpa --agent: pilih dari daftar)
+  npx pkl-recap update           perbarui skill di agent yang dulu dipilih
+  npx pkl-recap logout           hapus password, sesi, dan pengingat dari laptop ini
 
 Dipakai agent:
   check                          status login + jurnal hari ini
@@ -575,68 +583,243 @@ Dipakai agent:
 
 Tanggal: YYYY-MM-DD, "kemarin", atau kosong = hari ini.`);
 
+// ───────────────────────── tampilan terminal ─────────────────────────
+const COLOR = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
+const sty = (code) => (t) => (COLOR ? `\x1b[${code}m${t}\x1b[0m` : String(t));
+const bold = sty("1"), dim = sty("2"), red = sty("31"), green = sty("32"), yellow = sty("33"), cyan = sty("36"), magenta = sty("35");
+
+function banner() {
+  const W = 46;
+  const row = (t, f = (x) => x) => cyan("│ ") + f(t) + " ".repeat(Math.max(0, W - 4 - t.length)) + cyan(" │");
+  out("");
+  out(cyan("╭" + "─".repeat(W - 2) + "╮"));
+  out(row(`PKL RECAP  ·  v${VERSION}`, (t) => bold(t)));
+  out(row("Jurnal PKL langsung dari agent AI-mu"));
+  out(row("tool tidak resmi · SMK Telkom Purwokerto", dim));
+  out(cyan("╰" + "─".repeat(W - 2) + "╯"));
+}
+const step = (n, total, title) => out(`\n${magenta(bold(`[${n}/${total}]`))} ${bold(title)}`);
+
+function detectAgents() {
+  const H = os.homedir();
+  const xdg = process.env.XDG_CONFIG_HOME || path.join(H, ".config");
+  const list = [
+    ["claude-code", "Claude Code", [process.env.CLAUDE_CONFIG_DIR || path.join(H, ".claude")]],
+    ["codex", "Codex", [process.env.CODEX_HOME || path.join(H, ".codex")], "setujui izin jaringan saat diminta"],
+    ["opencode", "OpenCode", [path.join(xdg, "opencode"), path.join(H, ".opencode")]],
+    ["antigravity", "Antigravity", [path.join(H, ".gemini", "antigravity")]],
+    ["gemini-cli", "Gemini CLI", [path.join(H, ".gemini")]],
+    ["github-copilot", "GitHub Copilot", [path.join(H, ".copilot")]],
+    ["cursor", "Cursor", [path.join(H, ".cursor")]],
+    ["kiro-cli", "Kiro CLI", [path.join(H, ".kiro")]],
+    ["cline", "Cline", [path.join(H, ".cline")]],
+    ["qwen-code", "Qwen Code", [path.join(H, ".qwen")]],
+    ["hermes-agent", "Hermes Agent", [path.join(H, ".hermes")]],
+    ["goose", "Goose", [path.join(xdg, "goose")]],
+    ["amp", "Amp", [path.join(xdg, "amp")]],
+  ];
+  return list.map(([id, name, paths, note]) => ({ id, name, note, detected: paths.some((p) => fs.existsSync(p)) }))
+    .sort((a, b) => Number(b.detected) - Number(a.detected));
+}
+
+async function pickAgents(list) {
+  const stdin = process.stdin;
+  if (!stdin.isTTY || typeof stdin.setRawMode !== "function") {
+    list.forEach((a, i) => out(`  ${String(i + 1).padStart(2)}. ${a.name}${a.detected ? green("  terdeteksi") : ""}`));
+    const def = list.map((a, i) => (a.detected ? i + 1 : null)).filter(Boolean).join(",");
+    const ans = (await ask(`  Nomor agent, pisah koma${def ? ` [${def}]` : ""}: `)) || def;
+    return ans.split(/[,\s]+/).map(Number).filter((n) => n >= 1 && n <= list.length).map((n) => list[n - 1]);
+  }
+  let cur = 0, warn = "";
+  const sel = new Set(list.filter((a) => a.detected).map((a) => a.id));
+  const lines = list.length + 2;
+  const render = (first) => {
+    if (!first) process.stdout.write(`\x1b[${lines}A`);
+    process.stdout.write("\x1b[J");
+    out(dim("  ↑↓ pindah · spasi centang · a semua · enter lanjut · esc batal"));
+    list.forEach((a, i) => {
+      const on = sel.has(a.id);
+      const raw = a.name.padEnd(16);
+      out(`  ${i === cur ? cyan("▸") : " "} ${on ? green("[x]") : dim("[ ]")} ${i === cur ? bold(raw) : raw}` +
+        `${a.detected ? green(" terdeteksi") : ""}${on && a.note ? yellow(`  ⚠ ${a.note}`) : ""}`);
+    });
+    out(warn ? yellow(`  ${warn}`) : "");
+  };
+  process.stdout.write("\x1b[?25l");
+  render(true);
+  return new Promise((resolve) => {
+    stdin.setRawMode(true); stdin.resume(); stdin.setEncoding("utf8");
+    const finish = (val) => {
+      stdin.setRawMode(false); stdin.pause(); stdin.removeListener("data", onKey);
+      process.stdout.write("\x1b[?25h");
+      resolve(val);
+    };
+    const onKey = (k) => {
+      warn = "";
+      if (k === "\x1b[A" || k === "k") cur = (cur - 1 + list.length) % list.length;
+      else if (k === "\x1b[B" || k === "j") cur = (cur + 1) % list.length;
+      else if (k === " ") { const id = list[cur].id; sel.has(id) ? sel.delete(id) : sel.add(id); }
+      else if (k === "a") { if (sel.size === list.length) sel.clear(); else list.forEach((a) => sel.add(a.id)); }
+      else if (k === "\r" || k === "\n") {
+        if (!sel.size) warn = "Pilih minimal satu agent (spasi untuk mencentang).";
+        else { render(false); return finish(list.filter((a) => sel.has(a.id))); }
+      } else if (k === "\x1b" || k === "q" || k === "\x03") { render(false); return finish(null); }
+      render(false);
+    };
+    stdin.on("data", onKey);
+  });
+}
+
+function skillInstalled() {
+  const H = os.homedir();
+  return [path.join(H, ".agents", "skills", "pkl-recap", "SKILL.md"),
+    path.join(process.env.CLAUDE_CONFIG_DIR || path.join(H, ".claude"), "skills", "pkl-recap", "SKILL.md")].some((p) => fs.existsSync(p));
+}
+
+function runSkillsCli(ids) {
+  return new Promise((resolve) => {
+    const argv = ["-y", "skills", "add", SKILL_SOURCE, "-g", ...ids.flatMap((i) => ["-a", i]), "-y"];
+    let log = "", child;
+    try {
+      child = spawn(IS_WIN ? "npx.cmd" : "npx", argv, { shell: IS_WIN, windowsHide: true, env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" } });
+    } catch (e) { return resolve({ code: 1, log: String(e) }); }
+    const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+    let f = 0;
+    const timer = process.stdout.isTTY
+      ? setInterval(() => process.stdout.write(`\r  ${cyan(frames[f++ % frames.length])} Memasang skill ke ${ids.length} agent…`), 80) : null;
+    child.stdout.on("data", (d) => { log += d; });
+    child.stderr.on("data", (d) => { log += d; });
+    const done = (code) => { if (timer) { clearInterval(timer); process.stdout.write("\r\x1b[K"); } resolve({ code, log }); };
+    child.on("error", (e) => { log += String(e); done(1); });
+    child.on("close", (code) => done(code ?? 1));
+  });
+}
+
+async function installFlow(args) {
+  const all = detectAgents();
+  let chosen;
+  if (args.agent && args.agent !== true) {
+    chosen = String(args.agent).split(",").map((x) => x.trim()).filter(Boolean)
+      .map((id) => all.find((a) => a.id === id) || { id, name: id });
+  } else {
+    if (!all.some((a) => a.detected)) out(dim("  (Belum ada agent yang terdeteksi — pilih agent yang kamu pakai.)"));
+    chosen = await pickAgents(all);
+  }
+  if (!chosen || !chosen.length) {
+    out(yellow("  Dibatalkan — skill belum terpasang."));
+    out(dim(`  Pasang kapan saja: ${INSTALL_CMD} install`));
+    return null;
+  }
+  const r = await runSkillsCli(chosen.map((a) => a.id));
+  const clean = r.log.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
+  const ok = r.code === 0 && !/Installation cancelled|SKILLS_[A-Z_]+/.test(clean) && (skillInstalled() || /Installed \d+ skill/.test(clean));
+  if (!ok) {
+    out(red("  ❌ Gagal memasang skill."));
+    const tail = clean.trim().split("\n").filter((l) => l.trim() && !/^[│┌└◇●■]\s*$/.test(l.trim())).slice(-6);
+    if (tail.length) out(dim(tail.map((l) => "     " + l.trim()).join("\n")));
+    out(`  Coba manual: ${bold(`npx skills add ${SKILL_SOURCE}`)}`);
+    return null;
+  }
+  for (const a of chosen) out(`  ${green("✔")} ${a.name}${a.note ? dim(`  — ${a.note}`) : ""}`);
+  try { saveConfig({ ...loadConfig(), agents: chosen.map((a) => a.id) }); } catch {}
+  return chosen;
+}
+
 async function doLogin(args) {
-  out("🎓 PKL Recap — setup akun\n");
   let nis = args.nis || process.env.PKL_NIS;
   const cfg = loadConfig();
   while (!nis) {
-    nis = await ask(`NIS${cfg.nis ? ` [${cfg.nis}]` : ""}: `) || cfg.nis;
-    if (nis && !/^[\w.+-]+(@[\w.-]+)?$/.test(nis)) { out("   NIS tidak valid, coba lagi."); nis = ""; }
+    nis = (await ask(`  NIS${cfg.nis ? dim(` [${cfg.nis}]`) : ""}: `)) || cfg.nis;
+    if (!nis && !process.stdin.isTTY) throw new PklError("NIS kosong.");
+    if (nis && !/^[\w.+-]+(@[\w.-]+)?$/.test(nis)) { out(yellow("  NIS tidak valid, coba lagi.")); nis = ""; }
   }
   const email = nis.includes("@") ? nis : `${nis}@${EMAIL_DOMAIN}`;
   let saved = !process.env.PKL_PASSWORD && cfg.email === email ? getPassword(cfg) : null;
   if (saved && !args["ganti-password"]) {
-    const a = await ask("Password sudah tersimpan di laptop ini. Pakai yang tersimpan? [Y/n] ");
+    const a = await ask(`  Password sudah tersimpan di laptop ini. Pakai yang tersimpan? ${dim("[Y/n]")} `);
     if (/^n/i.test(a)) saved = null;
   } else saved = null;
   for (let attempt = 1; ; attempt++) {
-    const pw = process.env.PKL_PASSWORD || saved || await askHidden("Password: ");
+    const pw = process.env.PKL_PASSWORD || saved || await askHidden("  Password: ");
     saved = null; // kalau yang tersimpan gagal, percobaan berikutnya minta ketik
-    if (!pw) { out("   Password kosong."); continue; }
-    process.stdout.write("⏳ Mengecek login... ");
+    if (!pw) { out(yellow("  Password kosong.")); continue; }
+    process.stdout.write(`  ${dim("⏳ Mengecek login…")} `);
     const pkl = new Pkl({ email });
     try {
       await pkl.login(email, pw);
       const props = await pkl.createProps();
       const last = (await pkl.latestJurnal(1))[0];
       const user = props.auth?.user || {};
-      out(`✅ Halo, ${user.name || email}`);
+      process.stdout.write(COLOR ? "\r\x1b[K" : "\n");
+      out(`  ${green("✔")} Halo, ${bold(user.name || email)}`);
       const backend = storeSecret(email, pw);
       saveConfig({
         ...cfg, nis: nis.split("@")[0], email, secret_backend: backend,
         instruktur: cfg.instruktur || last?.instruktur || "", unit_kerja: cfg.unit_kerja || last?.unit_kerja || "",
       });
-      out(`🔐 Password disimpan di: ${secretBackends[backend].label}`);
+      out(`  ${green("✔")} Password disimpan di ${secretBackends[backend].label}`);
       try { fs.copyFileSync(SELF, cfgPath("pkl.mjs")); } catch {}
       return { user, last };
     } catch (e) {
-      out(`❌ ${e.message}`);
-      if (/Login gagal/.test(e.message) && !process.env.PKL_PASSWORD) out("   Cek Caps Lock / salah ketik — ketikan password memang tidak terlihat. Coba lagi:");
+      process.stdout.write("\n");
+      out(`  ${red("✖")} ${e.message}`);
+      if (/Login gagal/.test(e.message) && !process.env.PKL_PASSWORD) out(dim("    Cek Caps Lock / salah ketik — ketikan password memang tidak terlihat. Coba lagi:"));
       if (process.env.PKL_PASSWORD || attempt >= 3 || !(e instanceof PklError) || !/Login gagal/.test(e.message)) throw new PklError("Setup dibatalkan.");
     }
   }
 }
 
-C.login = async (args) => { await doLogin(args); out("\nSelesai. Buka agent-mu dan bilang \"recap\"."); };
+C.login = async (args) => {
+  banner();
+  step(1, 1, "Akun PKL");
+  await doLogin(args);
+  out(`\n${green(bold("Beres!"))} Akun tersimpan.`);
+};
 
 C.setup = async (args) => {
+  banner();
+  const total = 3;
+  step(1, total, "Akun PKL");
   await doLogin(args);
+  let chosen = [];
+  if (args["no-skill"]) step(2, total, `Pasang skill ${dim("(dilewati)")}`);
+  else { step(2, total, "Pasang skill ke agent"); chosen = await installFlow(args); }
+  step(3, total, `Pengingat ${dim("(opsional)")}`);
   if (!args["no-remind"]) {
-    const a = args.remind === true ? "y" : await ask("\n⏰ Mau pengingat jam 17:00 (Sen–Sab) kalau jurnal hari itu belum diisi? [y/N] ");
+    const a = args.remind === true ? "y" : await ask(`  Ingatkan jam 17:00 (Sen–Sab) kalau jurnal hari itu belum diisi? ${dim("[y/N]")} `);
     if (/^y/i.test(a)) {
       try { await C.remind({ _: ["remind", "install"], jam: args.jam }); }
-      catch (e) { out(`⚠️  Pengingat tidak bisa dipasang: ${e.message}\n   Tidak apa-apa, setup tetap lanjut. Agent tetap menawarkan recap saat kamu selesai kerja.`); }
-    }
+      catch (e) { out(yellow(`  ⚠ Pengingat tidak bisa dipasang: ${e.message}`)); out(dim("    Tidak apa-apa — agent tetap menawarkan recap saat kamu selesai kerja.")); }
+    } else out(dim("  Dilewati. Aktifkan kapan saja: npx pkl-recap remind install"));
   }
-  if (args["no-skill"]) return out("\nSelesai.");
-  out("\n🧩 Memasang skill ke agent-mu (pilih agent dari daftar)...\n");
-  const extra = args.agent ? ["-a", args.agent] : [];
-  const r = spawnSync(IS_WIN ? "npx.cmd" : "npx", ["-y", "skills", "add", SKILL_SOURCE, "-g", ...extra], { stdio: "inherit", shell: IS_WIN });
-  if (r.status !== 0) {
-    out(`\n⚠️  Pemasangan skill gagal. Coba manual: npx skills add ${SKILL_SOURCE}`);
-    return;
+  out("");
+  if (args["no-skill"] || chosen?.length) {
+    out(`${green(bold("🎉 Beres!"))} Buka agent-mu lalu bilang ${bold('"recap"')}.`);
+    if (chosen?.some((a) => a.id === "codex")) out(dim('   Codex: saat diminta izin akses jaringan untuk perintah pkl-recap, pilih setuju.'));
+  } else {
+    out(yellow("⚠ Akun sudah tersimpan, tapi skill belum terpasang."));
+    out(`   Pasang dengan: ${bold(`${INSTALL_CMD} install`)}`);
+    process.exitCode = 1;
   }
-  out('\n✅ Selesai! Buka agent-mu (Claude Code, Codex, OpenCode, dll.) lalu bilang "recap".');
+};
+
+C.install = async (args) => {
+  banner();
+  step(1, 1, "Pasang skill ke agent");
+  const chosen = await installFlow(args);
+  if (!chosen) { process.exitCode = 1; return; }
+  out(`\n${green(bold("🎉 Beres!"))} Buka agent-mu lalu bilang ${bold('"recap"')}.`);
+};
+
+C.update = async (args) => {
+  const cfg = loadConfig();
+  if (!args.agent && cfg.agents?.length) args.agent = cfg.agents.join(",");
+  banner();
+  step(1, 1, "Perbarui skill");
+  const chosen = await installFlow(args);
+  if (!chosen) { process.exitCode = 1; return; }
+  try { fs.copyFileSync(SELF, cfgPath("pkl.mjs")); } catch {}
+  out(`\n${green(bold("✔ Skill diperbarui."))} ${dim(`Untuk versi terbaru dari npm: ${INSTALL_CMD}@latest update`)}`);
 };
 
 C.logout = async () => {
@@ -649,7 +832,7 @@ C.logout = async () => {
 
 function client() {
   const cfg = loadConfig();
-  if (!cfg.email && !process.env.PKL_NIS) throw new PklError("Belum setup. Minta user menjalankan `npx github:xue-yuki/pkl-recap` di terminal mereka sendiri (jangan minta password di chat).");
+  if (!cfg.email && !process.env.PKL_NIS) throw new PklError("Belum setup. Minta user menjalankan `npx pkl-recap` di terminal mereka sendiri (jangan minta password di chat).");
   if (!cfg.email) cfg.email = `${process.env.PKL_NIS}@${EMAIL_DOMAIN}`;
   return new Pkl(cfg);
 }
@@ -918,4 +1101,5 @@ export async function main(argv = process.argv.slice(2)) {
 const invokedDirectly = (() => {
   try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(SELF); } catch { return false; }
 })();
-if (invokedDirectly) main().then((code) => { process.exitCode = code; });
+if (invokedDirectly) process.stdout.on("error", (e) => { if (e.code === "EPIPE") process.exit(0); });
+if (invokedDirectly) main().then((code) => { if (code) process.exitCode = code; });

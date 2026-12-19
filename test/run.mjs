@@ -85,7 +85,7 @@ await test("setup tanpa keyring & tanpa systemd/cron → tetap selesai (regresi)
     PKL_SECRET_BACKEND: "secret-tool", PKL_NIS: NIS, PKL_PASSWORD: PW } });
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /Pengingat tidak bisa dipasang/);
-  assert.match(r.out, /Selesai/);
+  assert.match(r.out, /Beres/);
   assert.ok(fs.existsSync(path.join(h2, "secret.json")));
 });
 await test("check (password dibaca dari penyimpanan, bukan env)", async () => {
@@ -180,6 +180,22 @@ await test("sesi: baca riwayat Claude Code + Codex, dengan sensor", async () => 
   assert.match(r.out, /\[codex\] .*web-sekolah: perbaiki layout navbar/);
   assert.match(r.out, /ringkasan akhir \[claude\].*Fitur kasir selesai/);
   assert.doesNotMatch(r.out, /rahasia99|task-notification|AGENTS\.md/);
+});
+await test("install --agent codex → skill benar-benar terpasang", async () => {
+  const fh = path.join(tmp, "insthome"); fs.mkdirSync(fh, { recursive: true });
+  const r = await cli(["install", "--agent", "codex"], { env: { HOME: fh, USERPROFILE: fh, PKL_SKILL_SOURCE: ROOT } });
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /✔ Codex/);
+  assert.ok(fs.existsSync(path.join(fh, ".agents", "skills", "pkl-recap", "SKILL.md")), r.out);
+});
+await test("install tanpa pilihan agent (dibatalkan) → tidak bilang sukses", async () => {
+  const fh = path.join(tmp, "insthome2"); fs.mkdirSync(fh, { recursive: true });
+  const none = path.join(fh, "tidak-ada");
+  const r = await cli(["install"], { env: { HOME: fh, USERPROFILE: fh, PKL_SKILL_SOURCE: ROOT,
+    CLAUDE_CONFIG_DIR: none, CODEX_HOME: none, XDG_CONFIG_HOME: none } });
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /Dibatalkan/);
+  assert.doesNotMatch(r.out, /Beres/);
 });
 await test("logout menghapus semua", async () => {
   const r = await cli(["logout"]);
