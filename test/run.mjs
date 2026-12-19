@@ -51,6 +51,10 @@ await test("redact menyensor password, token, IP", () => {
   assert.equal(lib.redact("ssh user:hunter2@host.com"), "ssh user:[DISENSOR]@host.com");
   assert.equal(lib.redact("jam 10:30 rapat di kantor 2026-12-16"), "jam 10:30 rapat di kantor 2026-12-16");
 });
+await test("physRows menghitung baris terlipat (regresi menu dobel)", () => {
+  const w = process.stdout.columns || 80;
+  assert.equal(lib.physRows(["pendek", "x".repeat(w * 2 + 1), "\x1b[2m" + "y".repeat(w) + "\x1b[0m"]), 1 + 3 + 1);
+});
 await test("toHtml / joinHtml / htmlToText", () => {
   assert.equal(lib.toHtml("a & b\n\nc"), "<p>a &amp; b</p><p>c</p>");
   assert.equal(lib.joinHtml("<p>lama</p>", "baru"), "<p>lama</p><p>baru</p>");

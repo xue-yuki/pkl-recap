@@ -8,7 +8,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 
-const VERSION = "0.2.1";
+const VERSION = "0.2.2";
 const BASE = (process.env.PKL_BASE_URL || "https://pkl.smktelkom-pwt.sch.id").replace(/\/$/, "");
 const EMAIL_DOMAIN = "student.smktelkom-pwt.sch.id";
 const SERVICE = "pkl-recap";
@@ -600,6 +600,9 @@ const bold = sty("1"), dim = sty("2"), red = sty("31"), green = sty("32"), yello
 const TRUECOLOR = /truecolor|24bit/i.test(process.env.COLORTERM || "");
 const brand = (t) => (COLOR ? (TRUECOLOR ? `\x1b[38;2;230;30;43m${t}\x1b[0m` : `\x1b[31m${t}\x1b[0m`) : String(t));
 const vlen = (t) => String(t).replace(/\x1b\[[0-9;]*m/g, "").length;
+// Berapa baris layar yang dipakai teks (baris panjang terlipat di terminal sempit).
+export const physRows = (lines) => { const w = process.stdout.columns || 80; return lines.reduce((n, l) => n + Math.max(1, Math.ceil(vlen(l) / w)), 0); };
+const shortList = (names, max = 2) => (names.length <= max ? names.join(", ") : `${names.slice(0, max).join(", ")} +${names.length - max} lainnya`);
 const AUTHOR = "Erlangga";
 const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
@@ -765,7 +768,7 @@ async function pickAgents(list) {
       list.forEach((a, i) => L.push(row(a, i)));
       L.push(`  ${cur === list.length ? brand("▸") : " "} ${dim(`/  cari dari ${ALL_AGENT_IDS.length} agent (windsurf, zed, trae, roo, warp…)`)}`);
       const extra = [...sel].filter((id) => !byId.has(id)).map((id) => lookup(id).name);
-      if (extra.length) L.push(`    ${dim("juga dipilih:")} ${extra.join(", ")}`);
+      if (extra.length) L.push(`    ${dim("juga dipilih:")} ${shortList(extra, 3)}`);
     } else {
       L.push(dim("  ketik untuk cari · ↑↓ pindah · spasi centang · enter/esc kembali"));
       L.push(`  ${brand("/")} ${query}${dim("▏")}`);
@@ -776,7 +779,7 @@ async function pickAgents(list) {
     L.push(warn ? yellow(`  ${warn}`) : "");
     if (drawn) process.stdout.write(`\x1b[${drawn}A`);
     process.stdout.write("\x1b[J" + L.join("\n") + "\n");
-    drawn = L.length;
+    drawn = physRows(L);
   };
   process.stdout.write("\x1b[?25l");
   render();
@@ -1258,7 +1261,7 @@ async function selectMenu(items) {
     L.push(dim("  ↑↓ pindah · enter pilih · esc tutup"));
     if (drawn) process.stdout.write(`\x1b[${drawn}A`);
     process.stdout.write("\x1b[J" + L.join("\n") + "\n");
-    drawn = L.length;
+    drawn = physRows(L);
   };
   process.stdout.write("\x1b[?25l");
   render();
@@ -1287,14 +1290,14 @@ C.dashboard = async (args) => {
   catch (e) { out(`\n  ${red("✖")} ${e.message}`); out(dim("    Ganti akun / password: npx pkl-recap login")); return; }
   const n = await notice;
   if (n) out("\n" + n);
-  const where = (cfg.agents || []).map(agentName).join(", ") || (skillInstalled() ? "terpasang" : "");
+  const where = (cfg.agents?.length ? shortList(cfg.agents.map(agentName), 3) : "") || (skillInstalled() ? "terpasang" : "");
   out(`\n  ${green("✓")} ${bold(name)}  ${where ? dim(`· skill: ${where}`) : yellow("· skill belum dipasang → pilih menu pertama")}\n`);
   try { for (const l of (await calendar(pkl)).lines) out(l); } catch {}
   out("");
   const on = remindOn();
   const choice = await selectMenu([
     { label: "Pasang skill ke agent lain", value: "install" },
-    { label: "Perbarui skill", hint: cfg.agents?.length ? `(${cfg.agents.map(agentName).join(", ")})` : "", value: "update" },
+    { label: "Perbarui skill", hint: cfg.agents?.length ? `(${shortList(cfg.agents.map(agentName))})` : "", value: "update" },
     { label: `Pengingat harian: ${on ? green("aktif") : dim("nonaktif")}`, hint: on ? "enter untuk matikan" : "enter untuk nyalakan (17:00)", value: "remind" },
     { label: "Ganti akun / password", value: "login" },
     { label: "Hapus akun dari laptop ini", value: "logout" },
